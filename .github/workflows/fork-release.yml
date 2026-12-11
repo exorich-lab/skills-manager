@@ -103,13 +103,10 @@ jobs:
         run: |
           set -euo pipefail
           bundle="src-tauri/target/$BUILD_TARGET/release/bundle"
-          codesign --verify --deep --strict "$bundle/macos/skills-manager.app"
-          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$bundle/macos/skills-manager.app/Contents/Info.plist")
-          test "$version" = "${RELEASE_TAG#v}"
           shopt -s nullglob
           images=("$bundle"/dmg/*.dmg)
           test "${#images[@]}" -eq 1
-          hdiutil verify "${images[0]}"
+          bash scripts/verify-dmg.sh "${images[0]}" "${RELEASE_TAG#v}"
           mkdir release-assets
           cp "${images[0]}" release-assets/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
