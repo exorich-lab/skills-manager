@@ -94,15 +94,15 @@ fn agent_skill_configs(store: &SkillStore) -> Vec<project_scanner::AgentSkillCon
 }
 
 /// The sync mode for the project skills directory `agent` writes into.
-/// Antigravity does not load a project skill that links outside the
-/// workspace (#653, measured with its CLI on macOS), and every link we deploy
-/// points into the library, which is outside it. So a directory an installed,
-/// enabled Antigravity reads gets copies on every platform, whatever the
+/// BB and Antigravity do not load a project skill that links outside the
+/// workspace (BB's agent-configuration guide; Antigravity #653). Deployed links
+/// point into the library, which is outside it. So a directory an installed,
+/// enabled BB or Antigravity reads gets copies on every platform, whatever the
 /// setting; the other agents sharing that directory read the copies too.
 fn project_sync_mode(store: &SkillStore, agent: &str, configured_mode: Option<&str>) -> sync_engine::SyncMode {
     let adapters = tool_adapters::all_tool_adapters(store);
     let disabled = tool_service::get_disabled_tools(store);
-    if project_dir_read_by_antigravity(agent, &adapters, |adapter| {
+    if project_dir_requires_copies(agent, &adapters, |adapter| {
         adapter.is_installed() && !disabled.contains(&adapter.key)
     }) {
         sync_engine::SyncMode::Copy
@@ -111,9 +111,8 @@ fn project_sync_mode(store: &SkillStore, agent: &str, configured_mode: Option<&s
     }
 }
 
-/// Whether the project skills directory of `agent` is also Antigravity's,
-/// with that same Antigravity adapter `usable`.
-fn project_dir_read_by_antigravity(
+/// Whether a usable agent reading this directory requires workspace-local copies.
+fn project_dir_requires_copies(
     agent: &str,
     adapters: &[tool_adapters::ToolAdapter],
     usable: impl Fn(&tool_adapters::ToolAdapter) -> bool,
@@ -127,7 +126,7 @@ fn project_dir_read_by_antigravity(
         return false;
     };
     adapters.iter().any(|adapter| {
-        adapter.key == sync_engine::ANTIGRAVITY
+        matches!(adapter.key.as_str(), sync_engine::ANTIGRAVITY | "bb")
             && adapter.project_relative_skills_dir() == dir
             && usable(adapter)
     })
@@ -3480,15 +3479,15 @@ mod project_plan_tests {
             .key
             .clone();
         let all = |_: &crate::core::tool_adapters::ToolAdapter| true;
-        assert!(super::project_dir_read_by_antigravity(&sharer, &adapters, all));
-        assert!(super::project_dir_read_by_antigravity("antigravity", &adapters, all));
+        assert!(super::project_dir_requires_copies(&sharer, &adapters, all));
+        assert!(super::project_dir_requires_copies("antigravity", &adapters, all));
         let mut reversed = default_tool_adapters();
         reversed.reverse();
-        assert!(super::project_dir_read_by_antigravity(&sharer, &reversed, all));
+        assert!(super::project_dir_requires_copies(&sharer, &reversed, all));
 
         let not_antigravity = |a: &crate::core::tool_adapters::ToolAdapter| a.key != "antigravity";
-        assert!(!super::project_dir_read_by_antigravity(&sharer, &adapters, not_antigravity));
-        assert!(!super::project_dir_read_by_antigravity("claude_code", &adapters, all));
+        assert!(!super::project_dir_requires_copies(&sharer, &adapters, not_antigravity));
+        assert!(!super::project_dir_requires_copies("claude_code", &adapters, all));
     }
 
     /// #653: a project directory an installed, enabled Antigravity reads gets
@@ -3517,6 +3516,62 @@ mod project_plan_tests {
         update_project_skill_from_center_internal(&fx.store, &fx.project_id, "demo", &plan[0].agent).unwrap();
         assert!(!fs::symlink_metadata(&target).unwrap().file_type().is_symlink(), "still a copy");
         assert_eq!(fs::read_to_string(target.join("SKILL.md")).unwrap(), v2);
+    }
+
+    #[test]
+    fn bb_project_skills_deploy_and_update_as_copies() {
+        let fx = fixture(&["bb"]);
+        fx.store.set_setting("sync_mode", "symlink").unwrap();
+        let demo = library_skill(&fx, "s-demo", "demo", "# Demo");
+        let source = Path::new(&demo.central_path);
+        fs::create_dir_all(source.join("references")).unwrap();
+        fs::write(source.join("references/guide.md"), "Supporting document").unwrap();
+        let plan = plan_project_deploy(&fx.store, &fx.project_id, &ids(&[&demo]), &["bb".into()]).unwrap();
+        assert_eq!(plan[0].agent, "bb");
+        apply_project_deploy(&fx.store, &plan).unwrap();
+        let target = fx.repo.join(".bb/skills/demo");
+        assert!(!fs::symlink_metadata(&target).unwrap().file_type().is_symlink());
+        assert_eq!(fs::read_to_string(target.join("references/guide.md")).unwrap(), "Supporting document");
+
+        let an_hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        fs::File::options().write(true).open(target.join("SKILL.md")).unwrap().set_modified(an_hour_ago).unwrap();
+        let v2 = format!("{}\nv2\n", fs::read_to_string(source.join("SKILL.md")).unwrap());
+        fs::write(source.join("SKILL.md"), &v2).unwrap();
+        update_project_skill_from_center_internal(&fx.store, &fx.project_id, "demo", "bb").unwrap();
+        assert!(!fs::symlink_metadata(&target).unwrap().file_type().is_symlink());
+        assert_eq!(fs::read_to_string(target.join("SKILL.md")).unwrap(), v2);
+        let removal = plan_project_undeploy(&fx.store, &fx.project_id, &ids(&[&demo]), &["bb".into()]).unwrap();
+        assert_eq!(removal.len(), 1);
+        assert_eq!(Path::new(&removal[0].path), target);
+
+        let enabled_root = fx.repo.join(".bb/skills");
+        let disabled_root = fx.repo.join(".bb/skills-disabled");
+        set_project_skill_enabled_state(&enabled_root, &disabled_root, "demo", false).unwrap();
+        assert!(!target.exists());
+        assert!(disabled_root.join("demo/SKILL.md").is_file());
+        set_project_skill_enabled_state(&enabled_root, &disabled_root, "demo", true).unwrap();
+        remove_planned_project_copy(&fx.store, &fx.project_id, &removal[0], false).unwrap();
+        assert!(!target.exists());
+        assert_eq!(fs::read_to_string(source.join("SKILL.md")).unwrap(), v2);
+    }
+
+    #[test]
+    fn bb_project_skills_import_into_the_library() {
+        let fx = fixture(&["bb"]);
+        write_skill(&fx.repo.join(".bb/skills/local-bb"), "local-bb", "# Local BB skill");
+        let imported = import_project_skill_to_center_internal(&fx.store, fx.project_id.clone(), "local-bb".into(), "bb".into(), false).unwrap();
+        assert_eq!(imported.action, ProjectImportAction::Create);
+        assert!(Path::new(imported.central_path.as_ref().unwrap()).join("SKILL.md").is_file());
+        assert!(fx.repo.join(".bb/skills/local-bb/SKILL.md").is_file());
+    }
+
+    #[test]
+    fn bb_copy_requirement_follows_project_path_overrides() {
+        let mut adapters = tool_adapters::default_tool_adapters();
+        adapters.iter_mut().find(|a| a.key == "bb").unwrap().project_relative_skills_dir = Some(".cursor/skills".into());
+        assert!(super::project_dir_requires_copies("cursor", &adapters, |_| true));
+        assert!(!super::project_dir_requires_copies("cursor", &adapters, |a| a.key != "bb"));
+        assert!(!super::project_dir_requires_copies("claude_code", &adapters, |_| true));
     }
 
     /// With Antigravity disabled the shared directory follows the setting.

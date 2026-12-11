@@ -3,6 +3,7 @@ const AGENT_ICON_FILES: Record<string, string> = {
   amp: "amp.svg",
   antigravity: "antigravity.png",
   augment: "augment.svg",
+  bb: "bb.svg",
   bob: "bob.png",
   claude_code: "claude_code.svg",
   cline: "cline.png",

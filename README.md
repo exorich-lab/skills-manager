@@ -159,11 +159,18 @@ The Backup page offers three levels: **disconnect this machine** (other devices 
 
 ## Supported Tools
 
-56 agents are supported out of the box, including:
+57 agents are supported out of the box, including:
 
-Claude Code · Codex · Cursor · GitHub Copilot · Gemini CLI · GitLab Duo · OpenCode · OpenClaw · Hermes Agent · OpenHands · Cline · Goose · Windsurf · Continue · Grok · Antigravity · Qwen Code · ZCode · Crush · Kilo Code · Roo Code · Amp · Kiro CLI · Droid · TRAE IDE · Warp · Qoder · CodeBuddy · MiniMax Code
+Claude Code · Codex · Cursor · BB · GitHub Copilot · Gemini CLI · GitLab Duo · OpenCode · OpenClaw · Hermes Agent · OpenHands · Cline · Goose · Windsurf · Continue · Grok · Antigravity · Qwen Code · ZCode · Crush · Kilo Code · Roo Code · Amp · Kiro CLI · Droid · TRAE IDE · Warp · Qoder · CodeBuddy · MiniMax Code
 
 **Settings** lists them all, leading with the ones detected on your machine. You can also add custom tools there and manage their skills the same way.
+
+BB is supported as `bb` in the CLI and **BB** in the app. Native user skills live
+in `~/.bb/skills`; project skills live in `<project>/.bb/skills`. Project installs
+always use copies because BB rejects links outside the workspace or repository.
+Global installs follow the configured symlink/copy mode. If BB uses a custom data
+directory, set its `skills` directory in **Settings**. Plugin-owned
+runtime and cache skills stay under BB's control.
 
 ## Tech Stack
 
