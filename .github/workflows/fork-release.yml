@@ -61,12 +61,36 @@ jobs:
 
   build:
     needs: prepare
-    runs-on: macos-latest
+    runs-on: ${{ matrix.platform }}
+    name: Build (${{ matrix.label }})
     timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
-        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+        include:
+          - platform: macos-latest
+            target: aarch64-apple-darwin
+            label: macOS-arm64
+            bundles: dmg
+          - platform: macos-latest
+            target: x86_64-apple-darwin
+            label: macOS-x64
+            bundles: dmg
+          - platform: windows-latest
+            target: x86_64-pc-windows-msvc
+            label: Windows-x64
+            bundles: nsis,msi
+          - platform: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            label: Linux-x64
+            bundles: deb,rpm,appimage
+          - platform: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            label: Linux-arm64
+            bundles: deb,rpm,appimage
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -81,6 +105,13 @@ jobs:
       - uses: swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
           workspaces: src-tauri
+          save-if: false
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
+            librsvg2-dev patchelf xdg-utils
       - run: npm ci
       - name: Set the fork bundle version
         env:
@@ -90,13 +121,22 @@ jobs:
           import fs from 'node:fs';
           const config = JSON.parse(fs.readFileSync('src-tauri/tauri.fork.conf.json', 'utf8'));
           config.version = process.env.RELEASE_TAG.slice(1);
+          // MSI needs a numeric fourth component for the fork revision.
+          config.bundle.windows = { wix: { version: config.version.replace('-ru.', '.') } };
           fs.writeFileSync(`${process.env.RUNNER_TEMP}/fork-release.json`, JSON.stringify(config));
           JS
-      - name: Build macOS DMG
+      - name: Build CLI
         env:
           BUILD_TARGET: ${{ matrix.target }}
-        run: npm run tauri -- build --target "$BUILD_TARGET" --bundles dmg --config "$RUNNER_TEMP/fork-release.json"
+        run: cargo build --release --manifest-path src-tauri/Cargo.toml --bin skills-manager-cli --target "$BUILD_TARGET"
+      - name: Build installers
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+          BUNDLE_FORMATS: ${{ matrix.bundles }}
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: npm run tauri -- build --target "$BUILD_TARGET" --bundles "$BUNDLE_FORMATS" --config "$RUNNER_TEMP/fork-release.json"
       - name: Verify disk image and app signature
+        if: runner.os == 'macOS'
         env:
           BUILD_TARGET: ${{ matrix.target }}
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
@@ -107,12 +147,15 @@ jobs:
           images=("$bundle"/dmg/*.dmg)
           test "${#images[@]}" -eq 1
           bash scripts/verify-dmg.sh "${images[0]}" "${RELEASE_TAG#v}"
-          mkdir release-assets
-          cp "${images[0]}" release-assets/
+      - name: Collect installers and CLI
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: node scripts/release-assets.mjs collect "${RELEASE_TAG#v}" "$BUILD_TARGET"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: dmg-${{ matrix.target }}
-          path: release-assets/*.dmg
+          name: installers-${{ matrix.target }}
+          path: release-assets/*
           if-no-files-found: error
 
   publish:
@@ -126,9 +169,12 @@ jobs:
           ref: ${{ needs.prepare.outputs.sha }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: dmg-*
+          pattern: installers-*
           path: release-assets
           merge-multiple: true
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
       - name: Publish verified fork installers
         env:
           GH_TOKEN: ${{ github.token }}
@@ -136,14 +182,11 @@ jobs:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          images=(release-assets/*.dmg)
-          test "${#images[@]}" -eq 2
-          (cd release-assets && sha256sum ./*.dmg > SHA256SUMS.txt)
+          node scripts/release-assets.mjs verify "${RELEASE_TAG#v}"
           if ! gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
             gh release create "$RELEASE_TAG" --verify-tag --draft \
               --title "Skills Manager ${RELEASE_TAG#v} · Русский" \
               --notes-file .github/fork-release-notes.md
           fi
-          gh release upload "$RELEASE_TAG" "${images[@]}" release-assets/SHA256SUMS.txt --clobber
+          gh release upload "$RELEASE_TAG" release-assets/* --clobber
           gh release edit "$RELEASE_TAG" --draft=false --prerelease=false --latest

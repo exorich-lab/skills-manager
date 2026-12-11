@@ -25,6 +25,8 @@ on:
       - 'scripts/sync-upstream.sh'
       - 'scripts/test-upstream-sync.mjs'
       - '.github/workflows/upstream-sync.yml'
+      - '.github/workflows/fork-release.yml'
+      - 'scripts/*release-assets.mjs'
       - '.github/workflows/frontend.yml'
   pull_request:
     paths:
@@ -42,6 +44,8 @@ on:
       - 'scripts/sync-upstream.sh'
       - 'scripts/test-upstream-sync.mjs'
       - '.github/workflows/upstream-sync.yml'
+      - '.github/workflows/fork-release.yml'
+      - 'scripts/*release-assets.mjs'
       - '.github/workflows/frontend.yml'
 
 permissions:
@@ -75,6 +79,9 @@ jobs:
 
       - name: Upstream sync integration tests
         run: node --test scripts/test-upstream-sync.mjs
+
+      - name: Release asset checks
+        run: node --test scripts/test-release-assets.mjs
 
       # `tsc -b` is the real type check: the root tsconfig only holds project
       # references, so a bare `tsc --noEmit` checks no source file.

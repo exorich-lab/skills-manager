@@ -131,9 +131,24 @@ git push origin v1.45.0-ru.1
 ```
 
 Use a new tag for each version. To retry an existing tag, run **Actions → Fork
-Release → Run workflow** with that tag. The workflow produces Apple Silicon and
-Intel DMGs, verifies disk images and ad hoc signatures, and publishes them with
-SHA-256 checksums after frontend and cross-platform Rust checks pass. It uses
+Release → Run workflow** with that tag. The workflow produces installers for all
+five upstream desktop targets:
+
+| Target | Installers |
+| --- | --- |
+| macOS Apple Silicon | DMG |
+| macOS Intel | DMG |
+| Windows x64 | NSIS EXE and MSI |
+| Linux x64 | DEB, RPM and AppImage |
+| Linux ARM64 | DEB, RPM and AppImage |
+
+Each target also includes a standalone CLI binary. macOS images are mounted and
+their application signatures and versions are verified. Collection rejects missing
+or empty files; publication requires all 15 installers and CLI binaries and creates
+SHA-256 checksums for them. Frontend, release-script and cross-platform Rust checks
+must pass before publication. Windows MSI receives a numeric version such as
+`1.45.0.2` for `1.45.0-ru.2`, while the application retains the full fork version.
+Linux ARM64 uses a native ARM64 runner. The workflow uses
 `GITHUB_TOKEN` and needs no signing secrets. The inherited **Prepare Release** and
 **Build & Release** workflows run only in the original repository.
 
@@ -155,8 +170,9 @@ The updater endpoint list is empty, so a fork build cannot install the author's
 binary over the Russian version. Published fork releases are offered as manual
 downloads.
 
-The fork release workflow supports manual macOS installers without Apple's
-Developer ID credentials. For notarized public distribution, configure your own
+The fork release workflow supports installers for macOS, Windows and Linux without
+signing credentials. macOS uses an ad hoc signature; Windows installers are unsigned.
+For notarized macOS distribution, configure your own
 Apple signing credentials and notarization steps. Before enabling in-app
 installation, replace the inherited updater public key
 with your own and add your fork's `latest.json` endpoint in
