@@ -151,6 +151,20 @@ impl ToolAdapter {
 pub fn default_tool_adapters() -> Vec<ToolAdapter> {
     vec![
         ToolAdapter {
+            // BB injects native skills into every provider. Plugin runtime and
+            // cache directories are app-owned and are never deployment roots.
+            key: "bb".into(),
+            display_name: "BB".into(),
+            relative_skills_dir: ".bb/skills".into(),
+            relative_detect_dir: ".bb".into(),
+            additional_scan_dirs: vec![],
+            override_skills_dir: None,
+            category: ToolCategory::Coding,
+            is_custom: false,
+            recursive_scan: false,
+            project_relative_skills_dir: None,
+        },
+        ToolAdapter {
             key: "cursor".into(),
             display_name: "Cursor".into(),
             relative_skills_dir: ".cursor/skills".into(),
@@ -1316,6 +1330,33 @@ mod tests {
         assert_eq!(adapter.category, ToolCategory::Coding);
         assert!(!adapter.is_custom);
         assert!(!adapter.recursive_scan);
+    }
+
+    #[test]
+    fn bb_uses_native_skill_roots_and_supports_path_overrides() {
+        let tmp = tempdir().unwrap();
+        let store = SkillStore::new(&tmp.path().join("skills.db")).unwrap();
+        let adapter = find_adapter_with_store(&store, "bb").unwrap();
+        assert_eq!(adapter.display_name, "BB");
+        assert_eq!(adapter.relative_skills_dir, ".bb/skills");
+        assert_eq!(adapter.relative_detect_dir, ".bb");
+        assert_eq!(adapter.project_relative_skills_dir(), ".bb/skills");
+        assert!(adapter.additional_scan_dirs.is_empty());
+        assert!(!adapter.is_custom);
+        assert_eq!(adapter.category, ToolCategory::Coding);
+
+        use crate::core::sync_engine::{sync_mode_for_tool, SyncMode};
+        assert_eq!(sync_mode_for_tool("bb", None), SyncMode::Symlink);
+        assert_eq!(sync_mode_for_tool("bb", Some("copy")), SyncMode::Copy);
+
+        let custom_path = tmp.path().join("bb-data/skills");
+        store.set_setting("custom_tool_paths", &serde_json::json!({"bb": custom_path}).to_string()).unwrap();
+        store.set_setting("custom_tool_project_paths", r#"{"bb":".team/skills"}"#).unwrap();
+        let adapter = find_adapter_with_store(&store, "bb").unwrap();
+        assert_eq!(adapter.skills_dir(), custom_path);
+        assert!(adapter.is_installed());
+        assert_eq!(adapter.project_relative_skills_dir(), ".team/skills");
+        assert_eq!(all_tool_adapters(&store).iter().filter(|a| a.key == "bb").count(), 1);
     }
 
     #[test]

@@ -841,6 +841,13 @@ mod tests {
         );
 
         crate::commands::git_backup::init_backup_repo(&repo.store).unwrap();
+        // This byte-for-byte restore check must not inherit Windows CRLF conversion.
+        git2::Repository::open(central_repo::skills_dir())
+            .unwrap()
+            .config()
+            .unwrap()
+            .set_bool("core.autocrlf", false)
+            .unwrap();
         let snapshot = super::super::git_backup::create_snapshot_tag(&central_repo::skills_dir())
             .unwrap();
 

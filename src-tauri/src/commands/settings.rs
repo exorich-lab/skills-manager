@@ -180,10 +180,24 @@ pub async fn check_app_update(
     tauri::async_runtime::spawn_blocking(move || {
         let client = skillssh_api::build_http_client(proxy_url.as_deref(), 15);
 
-        let resp: serde_json::Value = client
-            .get("https://api.github.com/repos/xingkongliang/skills-manager/releases/latest")
+        let response = client
+            .get("https://api.github.com/repos/exorich-lab/skills-manager/releases/latest")
             .send()
-            .map_err(|e| AppError::network(format!("Network error: {e}")))?
+            .map_err(|e| AppError::network(format!("Network error: {e}")))?;
+
+        // A fresh fork has no releases; never offer the upstream binary instead.
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(AppUpdateInfo {
+                has_update: false,
+                latest_version: current_version.clone(),
+                current_version,
+                release_url: "https://github.com/exorich-lab/skills-manager/releases".into(),
+            });
+        }
+
+        let resp: serde_json::Value = response
+            .error_for_status()
+            .map_err(|e| AppError::network(format!("Update check failed: {e}")))?
             .json()
             .map_err(|e| AppError::network(format!("Failed to parse response: {e}")))?;
 
@@ -193,7 +207,7 @@ pub async fn check_app_update(
         let latest_version = tag.strip_prefix('v').unwrap_or(tag).to_string();
         let release_url = resp["html_url"]
             .as_str()
-            .unwrap_or("https://github.com/xingkongliang/skills-manager/releases")
+            .unwrap_or("https://github.com/exorich-lab/skills-manager/releases")
             .to_string();
 
         let has_update = version_gt(&latest_version, &current_version);

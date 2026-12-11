@@ -1,0 +1,76 @@
+name: Upstream Sync
+
+on:
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'exorich-lab/skills-manager'
+    runs-on: ubuntu-latest
+    outputs:
+      branch: ${{ steps.sync.outputs.branch }}
+      sha: ${{ steps.sync.outputs.sha }}
+      pr: ${{ steps.sync.outputs.pr }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Configure merge author
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - name: Merge the latest stable upstream release
+        id: sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/sync-upstream.sh
+
+  # PRs created with GITHUB_TOKEN do not trigger pull_request workflows.
+  # Run those same checks explicitly against the pushed merge branch.
+  frontend:
+    needs: prepare
+    if: needs.prepare.outputs.branch != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/frontend.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+
+  rust:
+    needs: prepare
+    if: needs.prepare.outputs.branch != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+
+  ready:
+    needs: [prepare, frontend, rust]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mark the update ready after validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.prepare.outputs.pr }}
+          VALIDATED_SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          if [ "$(gh pr view "$PR_NUMBER" --json headRefOid --jq '.headRefOid')" != "$VALIDATED_SHA" ]; then
+            echo 'The PR changed during validation. Run Upstream Sync again.' >&2
+            exit 1
+          fi
+          if [ "$(gh pr view "$PR_NUMBER" --json isDraft --jq '.isDraft')" = true ]; then
+            gh pr ready "$PR_NUMBER"
+          fi
