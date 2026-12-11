@@ -114,6 +114,39 @@ to prevent Node's native localStorage from shadowing jsdom's implementation.
 Local development uses the existing upstream application identifier and skill
 storage, so it shares data with an installed upstream app.
 
+## Publish fork releases
+
+Fork releases use tags such as `v1.45.0-ru.1`. The first three numbers must match
+`package.json`; increase the final number for another fork release of that version.
+The tag suffix is also embedded in the app's version so future fork updates can be
+compared correctly. Package files keep their upstream version to reduce conflicts.
+
+After merging the release changes into `main`, publish with:
+
+```sh
+git switch main
+git pull --ff-only origin main
+git tag -a v1.45.0-ru.1 -m 'Russian fork release 1.45.0-ru.1'
+git push origin v1.45.0-ru.1
+```
+
+Use a new tag for each version. To retry an existing tag, run **Actions → Fork
+Release → Run workflow** with that tag. The workflow produces Apple Silicon and
+Intel DMGs, verifies disk images and ad hoc signatures, and publishes them with
+SHA-256 checksums after frontend and cross-platform Rust checks pass. It uses
+`GITHUB_TOKEN` and needs no signing secrets. The inherited **Prepare Release** and
+**Build & Release** workflows run only in the original repository.
+
+To build a local Apple Silicon DMG for the same fork version:
+
+```sh
+npm run tauri -- build --bundles dmg --config src-tauri/tauri.fork.conf.json --config '{"version":"1.45.0-ru.1"}'
+```
+
+Find it in `src-tauri/target/release/bundle/dmg/`. The app inside is signed ad hoc;
+it is not notarized by Apple. A downloaded copy may need **Open Anyway** in macOS
+Privacy & Security after verifying its source. Do not disable Gatekeeper.
+
 ## Application binary updates
 
 Source sync and installed-app updates are separate. This fork checks only
@@ -122,10 +155,10 @@ The updater endpoint list is empty, so a fork build cannot install the author's
 binary over the Russian version. Published fork releases are offered as manual
 downloads.
 
-The original release workflow requires updater signing and, for macOS,
-Developer ID signing and notarization secrets. Those credentials do not transfer
-with a fork. Before publishing binaries, set up your own signing credentials.
-Before enabling in-app installation, replace the inherited updater public key
+The fork release workflow supports manual macOS installers without Apple's
+Developer ID credentials. For notarized public distribution, configure your own
+Apple signing credentials and notarization steps. Before enabling in-app
+installation, replace the inherited updater public key
 with your own and add your fork's `latest.json` endpoint in
 `src-tauri/tauri.conf.json`. The in-app install button becomes available on macOS
 and Windows when an updater endpoint is configured.

@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   build:
+    if: github.repository == 'xingkongliang/skills-manager'
     strategy:
       fail-fast: false
       matrix:
