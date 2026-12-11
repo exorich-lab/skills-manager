@@ -74,6 +74,11 @@
     @apply bg-background text-primary font-sans antialiased overflow-hidden;
     letter-spacing: -0.005em;
   }
+
+  /* Prefer native Cyrillic glyphs over the CJK fallback fonts. */
+  html:lang(ru) body {
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
 }
 
 @layer components {

@@ -67,6 +67,7 @@ import * as api from "../lib/tauri";
 import { applyTextSize } from "../lib/textScale";
 import { getErrorMessage } from "../lib/error";
 import { IS_MACOS, IS_WINDOWS } from "../lib/platform";
+import tauriConfig from "../../src-tauri/tauri.conf.json";
 import type { Theme } from "../hooks/useTheme";
 
 /** Platforms whose updater artifact can replace the running install.
@@ -74,7 +75,8 @@ import type { Theme } from "../hooks/useTheme";
  *  Linux is excluded on purpose: only the AppImage can be updated in place,
  *  and a .deb/.rpm install is indistinguishable from it here, so those users
  *  keep the download link rather than a button that fails for half of them. */
-const CAN_INSTALL_IN_APP = IS_WINDOWS || IS_MACOS;
+// The fork uses manual downloads until it has its own updater signing key.
+const CAN_INSTALL_IN_APP = (IS_WINDOWS || IS_MACOS) && tauriConfig.plugins.updater.endpoints.length > 0;
 
 const RESTART_TOAST_ID = "app-update-restart";
 
@@ -208,7 +210,7 @@ export function Settings() {
   const [editingIconFor, setEditingIconFor] = useState<string | null>(null);
   const [showMoreAgents, setShowMoreAgents] = useState(false);
 
-  const GITHUB_URL = "https://github.com/xingkongliang/skills-manager";
+  const GITHUB_URL = "https://github.com/exorich-lab/skills-manager";
   const WEBSITE_URL = "https://skillsmanager.dev";
 
   const startEditPath = useCallback((key: string, currentPath: string) => {
@@ -1579,6 +1581,7 @@ export function Settings() {
                     { value: "en", label: "English" },
                     { value: "es", label: "Español" },
                     { value: "ko", label: "한국어" },
+                    { value: "ru", label: "Русский" },
                   ].map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}

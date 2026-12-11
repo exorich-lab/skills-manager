@@ -6,9 +6,14 @@ import zhTW from "./zh-TW.json";
 import en from "./en.json";
 import es from "./es.json";
 import ko from "./ko.json";
+import ru from "./ru.json";
 
 const LANGUAGE_STORAGE_KEY = "language";
-const SUPPORTED_LANGUAGES = ["zh", "zh-TW", "en", "es", "ko"] as const;
+document.documentElement.lang = "en";
+i18n.on("languageChanged", (language) => {
+  document.documentElement.lang = language;
+});
+const SUPPORTED_LANGUAGES = ["zh", "zh-TW", "en", "es", "ko", "ru"] as const;
 type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
 
 function isSupportedLanguage(lang: string | null): lang is SupportedLanguage {
@@ -46,6 +51,7 @@ function detectLanguage(): SupportedLanguage {
     if (isPrimary(lower, "en")) return "en";
     if (isPrimary(lower, "es")) return "es";
     if (isPrimary(lower, "ko")) return "ko";
+    if (isPrimary(lower, "ru")) return "ru";
   }
 
   return "en";
@@ -67,6 +73,7 @@ export const i18nReady = (async () => {
       en: { translation: en },
       es: { translation: es },
       ko: { translation: ko },
+      ru: { translation: ru },
     },
     lng,
     // zh-TW is a partial locale, so it still falls back to Simplified
