@@ -4,6 +4,9 @@
 
 <h1 align="center">Skills Manager</h1>
 
+> This fork adds Russian UI and release-sync pull requests from the original project.
+> See [fork maintenance](FORK.md) for setup, updates, conflict resolution, and builds.
+
 <p align="center">
   One app to manage AI agent skills across all your coding tools.
 </p>

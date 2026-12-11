@@ -3,6 +3,11 @@ name: Frontend
 # test.yml only runs for src-tauri/**, so a change confined to the frontend
 # was otherwise first compiled by the release workflow, at tag time.
 on:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
   push:
     branches: [main]
     paths:
@@ -16,6 +21,10 @@ on:
       - 'tailwind.config.js'
       - 'postcss.config.js'
       - 'scripts/check-ui-spec.mjs'
+      - 'scripts/check-i18n.mjs'
+      - 'scripts/sync-upstream.sh'
+      - 'scripts/test-upstream-sync.mjs'
+      - '.github/workflows/upstream-sync.yml'
       - '.github/workflows/frontend.yml'
   pull_request:
     paths:
@@ -29,6 +38,10 @@ on:
       - 'tailwind.config.js'
       - 'postcss.config.js'
       - 'scripts/check-ui-spec.mjs'
+      - 'scripts/check-i18n.mjs'
+      - 'scripts/sync-upstream.sh'
+      - 'scripts/test-upstream-sync.mjs'
+      - '.github/workflows/upstream-sync.yml'
       - '.github/workflows/frontend.yml'
 
 permissions:
@@ -42,6 +55,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -57,6 +72,9 @@ jobs:
 
       - name: Component tests
         run: npm test
+
+      - name: Upstream sync integration tests
+        run: node --test scripts/test-upstream-sync.mjs
 
       # `tsc -b` is the real type check: the root tsconfig only holds project
       # references, so a bare `tsc --noEmit` checks no source file.
